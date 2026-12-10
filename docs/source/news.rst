@@ -1,6 +1,13 @@
 What's New
 ==========
 
+1.18.1
+^^^^^^
+
+Bug fixes:
+
+* Switched off of orjson to meteorjson as a temporary workaround for orjson security flaws.
+
 1.18.0
 ^^^^^^
 
