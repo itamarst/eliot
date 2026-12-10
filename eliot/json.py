@@ -136,7 +136,7 @@ def _encoder_to_default_function(
 
 
 try:
-    from orjson import dumps as _dumps_bytes
+    from meteorjson import dumps as _dumps_bytes
 
     def _dumps_unicode(o: object, default=None) -> str:
         return _dumps_bytes(o, default=default).decode("utf-8")
