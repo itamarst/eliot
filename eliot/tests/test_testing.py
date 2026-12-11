@@ -1053,3 +1053,43 @@ class LowLevelTestingHooks(TestCase):
         logger.write({"message_type": object()})
         with self.assertRaises(TypeError):
             check_for_errors(logger)
+
+    def test_check_for_errors_serializes_after_invalid_messages(self):
+        """Validation errors don't prevent later valid messages from being serialized."""
+        logger = MemoryLogger()
+        message = MessageType("test", [Field("length", len)], "A test message")
+        logger.write({"message_type": "test", "length": "first"}, message._serializer)
+        logger.write({"message_type": "wrong-first"}, message._serializer)
+        logger.write({"message_type": "wrong-second"}, message._serializer)
+        logger.write({"message_type": "test", "length": "last"}, message._serializer)
+
+        with self.assertRaises(ValidationError) as raised:
+            check_for_errors(logger)
+
+        self.assertIn("wrong-first", str(raised.exception))
+        self.assertIn("wrong-second", str(raised.exception))
+        self.assertEqual(logger.messages[0]["length"], 5)
+        self.assertEqual(logger.messages[-1]["length"], 4)
+
+    def test_check_for_errors_serializes_with_unflushed_tracebacks(self):
+        """Unexpected tracebacks don't prevent serialization or later flushing."""
+        logger = MemoryLogger()
+        message = MessageType("test", [Field("length", len)], "A test message")
+        logger.write({"message_type": "test", "length": "first"}, message._serializer)
+        try:
+            raise RuntimeError("unexpected")
+        except RuntimeError:
+            write_traceback(logger)
+        logger.write({"message_type": "wrong"}, message._serializer)
+        logger.write({"message_type": "test", "length": "last"}, message._serializer)
+
+        with self.assertRaises(UnflushedTracebacks) as raised:
+            check_for_errors(logger)
+
+        self.assertIsInstance(raised.exception.__cause__, ValidationError)
+        self.assertEqual(logger.messages[0]["length"], 5)
+        self.assertEqual(logger.messages[1]["reason"], "unexpected")
+        self.assertEqual(logger.messages[3]["length"], 4)
+        self.assertEqual(len(logger.flush_tracebacks(RuntimeError)), 1)
+        with self.assertRaises(ValidationError):
+            check_for_errors(logger)

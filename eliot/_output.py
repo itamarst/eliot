@@ -249,7 +249,8 @@ class MemoryLogger(object):
     will provide additional testing integration.
 
     @ivar messages: A C{list} of the dictionaries passed to
-        L{MemoryLogger.write}. Do not mutate this list.
+        L{MemoryLogger.write}, serialized after successful validation.
+        Do not mutate this list.
 
     @ivar serializers: A C{list} of the serializers passed to
         L{MemoryLogger.write}, each corresponding to a message
@@ -320,6 +321,7 @@ class MemoryLogger(object):
             self._failed_validations.append(
                 "{}: {}".format(e, "".join(traceback.format_stack(frame[0])))
             )
+        self._raw_messages.append(dictionary)
         self.messages.append(dictionary)
         self.serializers.append(serializer)
         if serializer is TRACEBACK_MESSAGE._serializer:
@@ -365,8 +367,8 @@ class MemoryLogger(object):
         Does minimal validation of types, and for messages with corresponding
         serializers use those to do additional validation.
 
-        As a side-effect, the messages are replaced with their serialized
-        contents.
+        Valid messages are replaced with their serialized contents, even if
+        other messages fail validation.
 
         @raises TypeError: If a field name is not unicode, or the dictionary
             fails to serialize to JSON.
@@ -374,14 +376,27 @@ class MemoryLogger(object):
         @raises eliot.ValidationError: If serializer was given and validation
             failed.
         """
-        for dictionary, serializer in zip(self.messages, self.serializers):
+        first_error = None
+        for index, (dictionary, serializer) in enumerate(
+            zip(self._raw_messages, self.serializers)
+        ):
+            serialized = dictionary.copy()
             try:
-                self._validate_message(dictionary, serializer)
-            except (TypeError, ValidationError) as e:
-                # We already figured out which messages failed validation
-                # earlier. This just lets us figure out which exception type to
-                # raise.
-                raise e.__class__("\n\n".join(self._failed_validations))
+                self._validate_message(serialized, serializer)
+            except Exception as error:
+                self.messages[index] = dictionary
+                if first_error is None:
+                    first_error = error
+            else:
+                self.messages[index] = serialized
+
+        if (
+            isinstance(first_error, (TypeError, ValidationError))
+            and self._failed_validations
+        ):
+            raise first_error.__class__("\n\n".join(self._failed_validations))
+        if first_error is not None:
+            raise first_error
 
     @exclusively
     def serialize(self):
@@ -393,7 +408,7 @@ class MemoryLogger(object):
         @return: A C{list} of C{dict}, the serialized messages.
         """
         result = []
-        for dictionary, serializer in zip(self.messages, self.serializers):
+        for dictionary, serializer in zip(self._raw_messages, self.serializers):
             dictionary = dictionary.copy()
             serializer.serialize(dictionary)
             result.append(dictionary)
@@ -410,6 +425,7 @@ class MemoryLogger(object):
         This is useful to ensure a logger is in a known state before testing
         logging of a specific code path.
         """
+        self._raw_messages = []
         self.messages = []
         self.serializers = []
         self.tracebackMessages = []

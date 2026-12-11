@@ -272,16 +272,22 @@ def check_for_errors(logger):
     """
     Raise exception if logger has unflushed tracebacks or validation errors.
 
+    Valid messages are serialized even when an exception is raised.
+
     @param logger: A L{MemoryLogger}.
 
     @raise L{UnflushedTracebacks}: If any tracebacks were unflushed.
     """
-    # Check for unexpected tracebacks first, since that indicates business
-    # logic errors:
-    if logger.tracebackMessages:
-        raise UnflushedTracebacks(logger.tracebackMessages)
-    # If those are fine, validate the logging:
-    logger.validate()
+    tracebacks = logger.tracebackMessages
+    validation_error = None
+    try:
+        logger.validate()
+    except Exception as error:
+        if not tracebacks:
+            raise
+        validation_error = error
+    if tracebacks:
+        raise UnflushedTracebacks(tracebacks) from validation_error
 
 
 def swap_logger(logger):

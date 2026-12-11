@@ -1,6 +1,13 @@
 What's New
 ==========
 
+Unreleased
+^^^^^^^^^^
+
+Bug fixes:
+
+* ``eliot.testing.check_for_errors`` now serializes all valid messages, even when other messages fail validation or tracebacks were not flushed.
+
 1.18.1
 ^^^^^^
 
