@@ -4,6 +4,14 @@ What's New
 1.19.0
 ^^^^^^
 
+Enhancements:
+
+* Added official support for Python 3.15.
+
+Deprecations and removals:
+
+* Dropped support for Python 3.10.
+
 Performance:
 
 * Dropped meteorjson/orjson altogether. This will lead to a speed regression but unfortunately they don't seem sufficiently maintained.
