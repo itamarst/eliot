@@ -32,6 +32,9 @@ classifiers = [
 readme = "README.rst"
 dynamic = ["version"]
 
+[project.scripts]
+eliot-prettyprint = "eliot.prettyprint:_main"
+
 [project.optional-dependencies]
 journald = ["cffi"]
 test = ["hypothesis", "pytest", "pytest-xdist"]
