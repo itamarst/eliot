@@ -8,7 +8,6 @@ import json
 import sys
 from pathlib import Path
 from datetime import date, time
-import platform
 
 from ._util import saferepr
 
