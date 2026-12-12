@@ -39,8 +39,6 @@ setup(
         "pyrsistent >= 0.11.8",  # version with multi-type pvector/pmap_field
         # Better decorators, with version that works better with type annotations:
         "boltons >= 19.0.1",
-        # Faster JSON serialization:
-        "meteorjson; implementation_name=='cpython'",
     ],
     extras_require={
         "journald": [

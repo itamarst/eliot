@@ -175,7 +175,7 @@ class ThreadedWriterTests(TestCase):
         start = time.time()
         while threading.enumerate() == threads and time.time() - start < 5:
             time.sleep(0.0001)
-        self.assertEqual(f.getvalue(), b'{"write":123}\n' * 100)
+        self.assertEqual(f.getvalue(), b'{"write": 123}\n' * 100)
 
     def test_stopServiceResult(self):
         """
@@ -193,7 +193,7 @@ class ThreadedWriterTests(TestCase):
         f.unblock()
 
         def done(_):
-            self.assertEqual(f.getvalue(), b'{"hello":123}\n')
+            self.assertEqual(f.getvalue(), b'{"hello": 123}\n')
             self.assertNotEqual(threading.enumerate(), threads)
 
         d.addCallback(done)
