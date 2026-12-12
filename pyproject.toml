@@ -1,3 +1,50 @@
 [build-system]
-requires = ["setuptools", "setuptools-scm", "versioneer"]
+requires = ["setuptools", "setuptools-scm"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "eliot"
+description = "Use Twisted anywhere!"
+requires-python = ">=3.11.0"
+authors = [{name = "Itamar Turner-Trauring"}]
+license = "Apache-2.0"
+dependencies = [
+   # Internal code documentation:
+   "zope.interface",
+   # Persistent objects for Python:
+   "pyrsistent >= 0.11.8",  # version with multi-type pvector/pmap_field
+   # Better decorators, with version that works better with type annotations:
+   "boltons >= 19.0.1"
+]
+classifiers = [
+        'Intended Audience :: Developers',
+        'Operating System :: OS Independent',
+        'Programming Language :: Python',
+        'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
+        'Programming Language :: Python :: 3.15',
+        'Programming Language :: Python :: Implementation :: CPython',
+        'Programming Language :: Python :: Implementation :: PyPy',
+        "Topic :: System :: Logging",
+]
+readme = "README.rst"
+dynamic = ["version"]
+
+[project.scripts]
+eliot-prettyprint = "eliot.prettyprint:_main"
+
+[project.optional-dependencies]
+journald = ["cffi"]
+test = ["hypothesis", "pytest", "pytest-xdist"]
+dev = ["twine", "coverage", "sphinx", "sphinx_rtd_theme", "flake8", "black"]
+
+[project.urls]
+Homepage = "https://github.com/itamarst/eliot"
+
+[tool.setuptools]
+packages = ["eliot", "eliot.tests"]
+
+[tool.setuptools_scm]
+version_file = "eliot/_version.py"
