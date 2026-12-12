@@ -1,5 +1,8 @@
 """Custom JSON encoding support."""
 
+from datetime import datetime
+from enum import Enum
+from uuid import UUID
 from typing import Callable
 import json
 import sys
@@ -66,6 +69,18 @@ def json_default(o: object) -> object:
     if isinstance(o, complex):
         return {"real": o.real, "imag": o.imag}
 
+    # Add dataclass support
+    if hasattr(o, "__dataclass_fields__"):
+        return {field: getattr(o, field) for field in o.__dataclass_fields__}
+    if isinstance(o, datetime):
+        return o.isoformat()
+
+    if isinstance(o, UUID):
+        return str(o)
+
+    if isinstance(o, Enum):
+        return o.value
+
     # Add Pandas support
     pandas = sys.modules.get("pandas", None)
     if pandas is not None:
@@ -94,34 +109,6 @@ def json_default(o: object) -> object:
     return saferepr(o)
 
 
-if platform.python_implementation() == "PyPy":
-    # We're not using orjson, so need to serialize a few more types.
-
-    original_json_default = json_default
-
-    def json_default(o: object, original_json_default=original_json_default) -> object:
-        from datetime import datetime
-        from enum import Enum
-        from uuid import UUID
-
-        # Add dataclass support
-        if hasattr(o, "__dataclass_fields__"):
-            return {field: getattr(o, field) for field in o.__dataclass_fields__}
-        if isinstance(o, datetime):
-            return o.isoformat()
-
-        if isinstance(o, UUID):
-            return str(o)
-
-        if isinstance(o, Enum):
-            return o.value
-
-        return original_json_default(o)
-
-    json_default.__doc__ = original_json_default.__doc__
-    del original_json_default
-
-
 def _encoder_to_default_function(
     encoder: json.JSONEncoder,
 ) -> Callable[[object], object]:
@@ -135,18 +122,12 @@ def _encoder_to_default_function(
     return default
 
 
-try:
-    from meteorjson import dumps as _dumps_bytes
+def _dumps_bytes(o: object, default=None) -> bytes:
+    """Serialize an object to JSON, output bytes."""
+    return json.dumps(o, default=default).encode("utf-8")
 
-    def _dumps_unicode(o: object, default=None) -> str:
-        return _dumps_bytes(o, default=default).decode("utf-8")
 
-except ImportError:
+_dumps_unicode = json.dumps
 
-    def _dumps_bytes(o: object, default=None) -> bytes:
-        """Serialize an object to JSON, output bytes."""
-        return json.dumps(o, default=default).encode("utf-8")
-
-    _dumps_unicode = json.dumps
 
 __all__ = ["EliotJSONEncoder", "json_default"]
