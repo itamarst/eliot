@@ -29,7 +29,7 @@ classifiers = [
         'Programming Language :: Python :: Implementation :: PyPy',
         "Topic :: System :: Logging",
 ]
-readme = "README.rst"
+readme = "README.md"
 dynamic = ["version"]
 
 [project.scripts]
