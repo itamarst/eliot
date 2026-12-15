@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eliot"
-description = "Use Twisted anywhere!"
+description = "The logging system that tells you why it happened"
 requires-python = ">=3.11.0"
 authors = [{name = "Itamar Turner-Trauring"}]
 license = "Apache-2.0"
