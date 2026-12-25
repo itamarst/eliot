@@ -1,6 +1,8 @@
 # Guidelines for Pull Requests
 
-Ideally the following would be included:
+No LLM-written code please.
+
+Ideally the following should be included:
 
 * Tests.
 * A changelog entry in `docs/sources/news.rst`, if it's something non-trivial.
