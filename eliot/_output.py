@@ -325,7 +325,7 @@ class MemoryLogger(object):
         if serializer is TRACEBACK_MESSAGE._serializer:
             self.tracebackMessages.append(dictionary)
 
-    def _validate_message(self, dictionary, serializer):
+    def _validate_message(self, dictionary, serializer, track_serialized=False):
         """Validate an individual message.
 
         As a side-effect, the message is replaced with its serialized contents.
@@ -335,13 +335,20 @@ class MemoryLogger(object):
 
         @param serializer: C{None} or a serializer.
 
+        @param track_serialized: If C{True}, record C{dictionary} once field
+            serialization succeeds so repeated L{validate} calls do not re-run
+            non-idempotent field serializers on already-serialized messages.
+
         @raises TypeError: If a field name is not unicode, or the dictionary
             fails to serialize to JSON.
 
         @raises eliot.ValidationError: If serializer was given and validation
             failed.
         """
-        if serializer is not None:
+        already_serialized = (
+            track_serialized and id(dictionary) in self._serialized_messages
+        )
+        if not already_serialized and serializer is not None:
             serializer.validate(dictionary)
         for key in dictionary:
             if not isinstance(key, str):
@@ -349,8 +356,16 @@ class MemoryLogger(object):
                     key.decode("utf-8")
                 else:
                     raise TypeError(dictionary, "%r is not unicode" % (key,))
-        if serializer is not None:
-            serializer.serialize(dictionary)
+        if not already_serialized:
+            if serializer is not None:
+                # Serialize on a copy first so a mid-serialization failure
+                # cannot leave dictionary partially mutated:
+                serialized = dictionary.copy()
+                serializer.serialize(serialized)
+                dictionary.clear()
+                dictionary.update(serialized)
+            if track_serialized:
+                self._serialized_messages[id(dictionary)] = dictionary
 
         try:
             _dumps_unicode(dictionary, default=self._json_default)
@@ -365,8 +380,8 @@ class MemoryLogger(object):
         Does minimal validation of types, and for messages with corresponding
         serializers use those to do additional validation.
 
-        As a side-effect, the messages are replaced with their serialized
-        contents.
+        As a side-effect, all valid messages are replaced with their serialized
+        contents, even if one or more messages fail validation.
 
         @raises TypeError: If a field name is not unicode, or the dictionary
             fails to serialize to JSON.
@@ -374,14 +389,24 @@ class MemoryLogger(object):
         @raises eliot.ValidationError: If serializer was given and validation
             failed.
         """
+        errors = []
         for dictionary, serializer in zip(self.messages, self.serializers):
             try:
-                self._validate_message(dictionary, serializer)
-            except (TypeError, ValidationError) as e:
+                self._validate_message(dictionary, serializer, track_serialized=True)
+            except Exception as e:
+                errors.append(e)
+        if errors:
+            first = errors[0]
+            if isinstance(first, (TypeError, ValidationError)):
                 # We already figured out which messages failed validation
                 # earlier. This just lets us figure out which exception type to
                 # raise.
-                raise e.__class__("\n\n".join(self._failed_validations))
+                if self._failed_validations:
+                    raise first.__class__("\n\n".join(self._failed_validations))
+                raise first
+            if len(errors) > 1:
+                raise ExceptionGroup("Multiple validation errors", errors)
+            raise first
 
     @exclusively
     def serialize(self):
@@ -414,6 +439,7 @@ class MemoryLogger(object):
         self.serializers = []
         self.tracebackMessages = []
         self._failed_validations = []
+        self._serialized_messages = {}
 
 
 def _json_default_from_encoder_and_json_default(encoder, json_default):

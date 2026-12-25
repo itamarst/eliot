@@ -106,6 +106,151 @@ class MemoryLoggerTests(TestCase):
         logger.write({"message_type": "wrongtype"}, serializer)
         self.assertRaises(ValidationError, logger.validate)
 
+    def test_validateSerializesAllValidMessagesOnError(self):
+        """
+        L{MemoryLogger.validate} serializes all valid messages even when an
+        earlier message fails validation, and repeated calls are idempotent.
+        """
+        serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "mymessage", "The type"),
+                Field("length", len, "The length"),
+            ]
+        )
+        logger = MemoryLogger()
+        logger.write({"message_type": "mymessage", "length": "abc"}, serializer)
+        logger.write({"message_type": "wrongtype", "length": "abc"}, serializer)
+        logger.write({"message_type": "mymessage", "length": "abcd"}, serializer)
+        with self.assertRaises(ValidationError):
+            logger.validate()
+        self.assertEqual(logger.messages[0]["length"], 3)
+        self.assertEqual(logger.messages[2]["length"], 4)
+        # Calling validate() again does not re-run serializers on valid messages:
+        with self.assertRaises(ValidationError):
+            logger.validate()
+        self.assertEqual(logger.messages[0]["length"], 3)
+        self.assertEqual(logger.messages[2]["length"], 4)
+
+    def test_validateIdempotentOnRepeatedCalls(self):
+        """
+        Calling L{MemoryLogger.validate} multiple times does not re-serialize
+        already-validated messages.
+        """
+        serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "mymessage", "The type"),
+                Field("length", len, "The length"),
+            ]
+        )
+        logger = MemoryLogger()
+        logger.write({"message_type": "mymessage", "length": "abc"}, serializer)
+        logger.validate()
+        logger.write({"message_type": "mymessage", "length": "abcd"}, serializer)
+        logger.validate()
+        self.assertEqual(
+            logger.messages,
+            [
+                {"message_type": "mymessage", "length": 3},
+                {"message_type": "mymessage", "length": 4},
+            ],
+        )
+
+    def test_validatePartialSerializationJSONFailureIdempotent(self):
+        """
+        If a message passes field serialization but fails JSON encoding,
+        subsequent messages are still serialized and repeated L{validate} calls
+        continue to report the JSON encoding error without re-running field
+        serializers.
+        """
+        serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "mymessage", "The type"),
+                Field("length", len, "The length"),
+            ],
+            allow_additional_fields=True,
+        )
+        logger = MemoryLogger(encoder=CustomJSONEncoder)
+        logger.write(
+            {"message_type": "mymessage", "length": "abc", "bad": object()},
+            serializer,
+        )
+        logger.write({"message_type": "mymessage", "length": "abcd"}, serializer)
+        for _ in range(2):
+            with self.assertRaises(TypeError) as ctx:
+                logger.validate()
+            self.assertIn("doesn't encode to JSON", str(ctx.exception))
+        self.assertEqual(logger.messages[0]["length"], 3)
+        self.assertEqual(logger.messages[1]["length"], 4)
+
+    def test_validateMixedUnicodeDecodeAndValidationError(self):
+        """
+        When L{MemoryLogger.validate} encounters a non-UTF-8 bytes key and a
+        later C{ValidationError}, all valid messages are still serialized and
+        both errors are reported via C{ExceptionGroup}.
+        """
+        serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "mymessage", "The type"),
+                Field("length", len, "The length"),
+            ]
+        )
+        logger = MemoryLogger()
+        logger.write({"\u1234".encode("utf-16"): "b"})
+        logger.write({"message_type": "wrongtype", "length": "abc"}, serializer)
+        logger.write({"message_type": "mymessage", "length": "abcd"}, serializer)
+        with self.assertRaises(ExceptionGroup) as ctx:
+            logger.validate()
+        self.assertEqual(len(ctx.exception.exceptions), 2)
+        self.assertIsInstance(ctx.exception.exceptions[0], UnicodeDecodeError)
+        self.assertIsInstance(ctx.exception.exceptions[1], ValidationError)
+        self.assertEqual(logger.messages[2]["length"], 4)
+
+    def test_validateAtomicOnPartialSerializeFailure(self):
+        """
+        If a serializer mutates a field and then fails on a later field,
+        L{MemoryLogger.validate} leaves the failed message unmutated and still
+        serializes subsequent valid messages.
+        """
+
+        class PartialFailSerializer(object):
+            def validate(self, message):
+                pass
+
+            def serialize(self, message):
+                message["first"] = len(message["first"])
+                raise RuntimeError("serialize boom")
+
+        good_serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "good", "The type"),
+                Field("length", len, "Length"),
+            ]
+        )
+        logger = MemoryLogger()
+        logger.write({"first": "abc"}, PartialFailSerializer())
+        logger.write({"message_type": "good", "length": "abcd"}, good_serializer)
+        with self.assertRaises(RuntimeError):
+            logger.validate()
+        self.assertEqual(logger.messages[0]["first"], "abc")
+        self.assertEqual(logger.messages[1]["length"], 4)
+
+    def test_validateResetClearsSerializedTracking(self):
+        """
+        L{MemoryLogger.reset} clears serialized-message tracking.
+        """
+        serializer = _MessageSerializer(
+            [
+                Field.forValue("message_type", "mymessage", "The type"),
+                Field("length", len, "The length"),
+            ]
+        )
+        logger = MemoryLogger()
+        logger.write({"message_type": "mymessage", "length": "abc"}, serializer)
+        logger.validate()
+        self.assertEqual(len(logger._serialized_messages), 1)
+        logger.reset()
+        self.assertEqual(logger._serialized_messages, {})
+
     def test_JSON(self):
         """
         L{MemoryLogger.validate} will encode the output of serialization to

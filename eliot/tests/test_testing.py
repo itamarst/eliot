@@ -1053,3 +1053,59 @@ class LowLevelTestingHooks(TestCase):
         logger.write({"message_type": object()})
         with self.assertRaises(TypeError):
             check_for_errors(logger)
+
+    def test_check_for_errors_serializes_all_on_unflushed_traceback(self):
+        """
+        C{check_for_errors} serializes all messages even when unflushed
+        tracebacks are present.
+        """
+        msg_type = MessageType("mymessage", [Field("length", len, "Length")], "")
+        logger = MemoryLogger()
+        logger.write(
+            {"message_type": "mymessage", "length": "abc"}, msg_type._serializer
+        )
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            write_traceback(logger)
+        logger.write(
+            {"message_type": "mymessage", "length": "abcd"}, msg_type._serializer
+        )
+
+        with self.assertRaises(UnflushedTracebacks):
+            check_for_errors(logger)
+
+        self.assertEqual(logger.messages[0]["length"], 3)
+        self.assertEqual(logger.messages[1]["exception"], "builtins.RuntimeError")
+        self.assertEqual(logger.messages[1]["reason"], "boom")
+        self.assertEqual(logger.messages[2]["length"], 4)
+
+    def test_check_for_errors_reports_both_tracebacks_and_validation(self):
+        """
+        C{check_for_errors} serializes all valid messages and reports both
+        errors in an C{ExceptionGroup} when unflushed tracebacks and validation
+        errors both occur.
+        """
+        msg_type = MessageType("mymessage", [Field("length", len, "Length")], "")
+        logger = MemoryLogger()
+        logger.write(
+            {"message_type": "mymessage", "length": "abc"}, msg_type._serializer
+        )
+        logger.write({"message_type": "wrong", "length": "abc"}, msg_type._serializer)
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            write_traceback(logger)
+        logger.write(
+            {"message_type": "mymessage", "length": "abcd"}, msg_type._serializer
+        )
+
+        with self.assertRaises(ExceptionGroup) as ctx:
+            check_for_errors(logger)
+
+        self.assertEqual(len(ctx.exception.exceptions), 2)
+        self.assertIsInstance(ctx.exception.exceptions[0], UnflushedTracebacks)
+        self.assertIsInstance(ctx.exception.exceptions[1], ValidationError)
+        self.assertEqual(logger.messages[0]["length"], 3)
+        self.assertEqual(logger.messages[2]["exception"], "builtins.RuntimeError")
+        self.assertEqual(logger.messages[3]["length"], 4)
